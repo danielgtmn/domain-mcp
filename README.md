@@ -6,26 +6,27 @@
 
 [![CI](https://github.com/danielgtmn/domain-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/danielgtmn/domain-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
+[![Go Reference](https://pkg.go.dev/badge/github.com/danielgtmn/domain-mcp/check.svg)](https://pkg.go.dev/github.com/danielgtmn/domain-mcp/check)
 [![MCP](https://img.shields.io/badge/MCP-server-black.svg)](https://modelcontextprotocol.io/)
 [![GHCR](https://img.shields.io/badge/ghcr.io-domain--mcp-green.svg)](https://github.com/danielgtmn/domain-mcp/pkgs/container/domain-mcp)
 
 **MCP server** to check whether domain names are **available** or **already registered**.
 
-Uses **RDAP** (structured registry JSON) first, with **WHOIS** fallback when a TLD has no RDAP endpoint. TLD coverage tracks the [IANA RDAP bootstrap](https://data.iana.org/rdap/dns.json) (~1,200 TLDs) plus community overrides (e.g. `.de`) and IANA WHOIS for the rest — not a hand-curated shortlist.
+Uses **RDAP** (structured registry JSON) first, with **WHOIS** fallback when a TLD has no RDAP endpoint. TLD coverage tracks the [IANA RDAP bootstrap](https://data.iana.org/rdap/dns.json) (~1,200 TLDs) plus built-in additions (e.g. `.de`) and IANA WHOIS for the rest — not a hand-curated shortlist.
 
 > **Disclaimer:** “Available” means no registration record was found. It is **not** a purchase guarantee. Premium, reserved, or policy-blocked names may still be unregistrable. Confirm at a registrar before buying.
 
 ## Features
 
 - MCP tools for single and bulk domain checks
-- RDAP-first lookups via [whoisit](https://github.com/meeb/whoisit)
+- RDAP-first lookups (registry, then the registrar it links to)
 - WHOIS fallback (IANA → registry, one referral hop)
 - IDN / punycode support
-- In-memory TTL cache
+- Answers reused for 5 minutes
 - **Remote hosted MCP** + local stdio
 - Official Docker image on **GHCR** (versioned from GitHub Releases)
-- Docs in-repo (`docs/`) synced to the [GitHub Wiki](https://github.com/danielgtmn/domain-mcp/wiki)
+- The checks as a Go package (`check`) you can use without MCP
+- Docs in-repo (`wiki/`) synced to the [GitHub Wiki](https://github.com/danielgtmn/domain-mcp/wiki)
 
 ## Hosted endpoint
 
@@ -326,12 +327,13 @@ For offline use, development, or when you prefer a process on your machine.
 
 ### From source
 
+Needs [Go](https://go.dev/dl/).
+
 ```bash
-git clone https://github.com/danielgtmn/domain-mcp.git
-cd domain-mcp
-uv sync
-uv run domain-mcp
+go install github.com/danielgtmn/domain-mcp/cmd/domain-mcp@latest
 ```
+
+or from a clone: `make build` (→ `bin/domain-mcp`).
 
 ### Client config (local)
 
@@ -339,25 +341,7 @@ uv run domain-mcp
 {
   "mcpServers": {
     "domain-mcp": {
-      "command": "uv",
-      "args": [
-        "--directory",
-        "/absolute/path/to/domain-mcp",
-        "run",
-        "domain-mcp"
-      ]
-    }
-  }
-}
-```
-
-Or the venv binary:
-
-```json
-{
-  "mcpServers": {
-    "domain-mcp": {
-      "command": "/absolute/path/to/domain-mcp/.venv/bin/domain-mcp"
+      "command": "/absolute/path/to/domain-mcp"
     }
   }
 }
@@ -391,7 +375,7 @@ docker run -i --rm -e MCP_TRANSPORT=stdio ghcr.io/danielgtmn/domain-mcp:latest
 | `check_domains` | Bulk check (parallel, max 50 per call) |
 | `domain_info` | Registration-oriented lookup |
 | `list_supported_tlds` | TLDs with known RDAP endpoints |
-| `clear_domain_cache` | Clear the in-memory TTL cache |
+| `clear_domain_cache` | Forget cached answers |
 
 ### Status values
 
@@ -414,13 +398,9 @@ domain-mcp does **not** hardcode a small TLD list:
 | **WHOIS** | Fallback via IANA `whois:` referral for most other TLDs |
 
 Full wiki table (1,200+ TLDs + RDAP URLs):  
-[docs/Supported-TLDs.md](docs/Supported-TLDs.md) · [Wiki · Supported-TLDs](https://github.com/danielgtmn/domain-mcp/wiki/Supported-TLDs)
+[wiki/Supported-TLDs.md](wiki/Supported-TLDs.md) · [Wiki · Supported-TLDs](https://github.com/danielgtmn/domain-mcp/wiki/Supported-TLDs)
 
-Live list via tool `list_supported_tlds`. Regenerate docs:
-
-```bash
-uv run python scripts/generate_supported_tlds.py
-```
+Live list via tool `list_supported_tlds`. Regenerate the page: `make tlds`.
 
 ## How it works
 
@@ -437,20 +417,20 @@ check_domain("foo.com")
 
 | | |
 |--|--|
-| In-repo | [`docs/`](docs/) |
-| Wiki (published from `docs/`) | https://github.com/danielgtmn/domain-mcp/wiki |
+| In-repo | [`wiki/`](wiki/) |
+| Wiki (published from `wiki/`) | https://github.com/danielgtmn/domain-mcp/wiki |
 
 | Page | Topic |
 |------|--------|
-| [Installation](docs/Installation.md) | Source, Docker, verify |
-| [Configuration](docs/Configuration.md) | MCP client wiring |
-| [Tools](docs/Tools.md) | API reference |
-| [Supported TLDs](docs/Supported-TLDs.md) | Coverage model |
-| [Architecture](docs/Architecture.md) | Internals |
-| [Docker](docs/Docker.md) | Tags & release pipeline |
-| [FAQ](docs/FAQ.md) | Caveats |
+| [Installation](wiki/Installation.md) | Source, Docker, verify |
+| [Configuration](wiki/Configuration.md) | MCP client wiring |
+| [Tools](wiki/Tools.md) | API reference |
+| [Supported TLDs](wiki/Supported-TLDs.md) | Coverage model |
+| [Architecture](wiki/Architecture.md) | Internals |
+| [Docker](wiki/Docker.md) | Tags & release pipeline |
+| [FAQ](wiki/FAQ.md) | Caveats |
 
-Wiki sync runs on every push to `main` that touches `docs/` (workflow `Publish Wiki`). Enable **Wikis** in repo settings and create an initial wiki page once so the wiki remote exists.
+Wiki sync runs on every push to `main` that touches `wiki/` (workflow `Wiki`). Enable **Wikis** in repo settings and create an initial wiki page once so the wiki remote exists.
 
 ## Docker releases
 
@@ -468,9 +448,9 @@ Workflow: [`.github/workflows/release-docker.yml`](.github/workflows/release-doc
 ## Development
 
 ```bash
-uv sync --group dev
-uv run pytest
-uv run ruff check src tests
+make test   # go vet + tests (fake registries, no network)
+make live   # the same checks against real registries
+make lint   # shellcheck, workflow lint
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -478,14 +458,22 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Project layout
 
 ```text
-src/domain_mcp/
-  server.py          # FastMCP tools (stdio + HTTP)
-  checker.py         # RDAP + WHOIS orchestration
-  whois_fallback.py  # Minimal WHOIS client
-  normalize.py       # Validation / IDN
-  models.py          # Result types
-docs/                # → GitHub Wiki
-.github/workflows/   # CI, wiki sync, release Docker
+check/               # the checks as a Go package (RDAP, WHOIS, cache, input)
+internal/server/     # MCP tools, landing page, HTTP routes, settings
+cmd/domain-mcp/      # the binary
+wiki/                # → GitHub Wiki
+.okf/                # knowledge bundle for people and agents
+.github/workflows/   # CI, commit check, wiki sync, release Docker
+```
+
+### As a Go package
+
+```go
+import "github.com/danielgtmn/domain-mcp/check"
+
+c := check.New(check.Config{})
+r := c.Check(ctx, "example.com", check.Options{})
+fmt.Println(r.Status) // registered
 ```
 
 ## Limitations

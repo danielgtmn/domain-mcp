@@ -1,42 +1,48 @@
 # syntax=docker/dockerfile:1
+#
+# domain-mcp as one small container. Default: MCP over streamable HTTP on
+# port 8000 at /mcp, with the landing page and /health. For local stdio
+# clients: docker run -i --rm -e MCP_TRANSPORT=stdio <image>
+#
+#   docker build -t domain-mcp .
+#   docker run --rm -p 8000:8000 domain-mcp
+#
+# The build stage runs on the build machine and cross-compiles, so a
+# multi-arch build only emulates the few commands of the last stage.
 
-FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS builder
+# Raise GO_IMAGE together with the go line in go.mod.
+ARG GO_IMAGE=golang:1.26-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab
+ARG RUNTIME_IMAGE=alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
-WORKDIR /app
+FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS build
+ARG TARGETOS TARGETARCH
+ARG VERSION=dev
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY . .
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/domain-mcp ./cmd/domain-mcp
 
-ENV UV_COMPILE_BYTECODE=1 \
-    UV_LINK_MODE=copy \
-    UV_PYTHON_DOWNLOADS=0
-
-COPY pyproject.toml uv.lock README.md ./
-COPY src ./src
-
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-editable
-
-FROM python:3.12-slim-bookworm AS runtime
-
+FROM ${RUNTIME_IMAGE}
+ARG VERSION=dev
+ARG REVISION=
 LABEL org.opencontainers.image.title="domain-mcp" \
       org.opencontainers.image.description="MCP server for domain availability checks (RDAP + WHOIS)" \
       org.opencontainers.image.source="https://github.com/danielgtmn/domain-mcp" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
 
-# curl is required for Coolify container healthchecks
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/* \
-    && useradd --create-home --uid 1000 --shell /usr/sbin/nologin appuser
+# ca-certificates: HTTPS to the RDAP services. curl: Coolify runs its
+# health check with curl inside the container.
+RUN apk add --no-cache ca-certificates curl \
+    && adduser -D -H -u 1000 -s /sbin/nologin appuser
 
-WORKDIR /app
+COPY --from=build /out/domain-mcp /usr/local/bin/domain-mcp
 
-COPY --from=builder --chown=appuser:appuser /app/.venv /app/.venv
-COPY --from=builder --chown=appuser:appuser /app/src /app/src
-COPY --from=builder --chown=appuser:appuser /app/pyproject.toml /app/README.md /app/
-
-ENV PATH="/app/.venv/bin:$PATH" \
-    PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    MCP_TRANSPORT=streamable-http \
+ENV MCP_TRANSPORT=streamable-http \
     MCP_HOST=0.0.0.0 \
     MCP_PORT=8000 \
     MCP_PATH=/mcp \
@@ -47,8 +53,7 @@ USER appuser
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD curl -fsS http://127.0.0.1:8000/health || exit 1
 
-# Remote MCP (Streamable HTTP). For local stdio: -e MCP_TRANSPORT=stdio
 ENTRYPOINT ["domain-mcp"]
